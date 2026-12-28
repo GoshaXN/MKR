@@ -1,0 +1,105 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-electronic_reception}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/01_security_roles.sql:/docker-entrypoint-initdb.d/01_security_roles.sql:ro
+      - ./db/02_schema.sql:/docker-entrypoint-initdb.d/02_schema.sql:ro
+      - ./db/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+      - ./db/04_scholarship_holder.sql:/docker-entrypoint-initdb.d/04_scholarship_holder.sql:ro
+      - ./db/05_feature_updates.sql:/docker-entrypoint-initdb.d/05_feature_updates.sql:ro
+      - ./db/06_teacher_reviews.sql:/docker-entrypoint-initdb.d/06_teacher_reviews.sql:ro
+      - ./db/07_email_and_pep_confirmation.sql:/docker-entrypoint-initdb.d/07_email_and_pep_confirmation.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-electronic_reception}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGDATABASE: ${POSTGRES_DB:-electronic_reception}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:?Set BOT_DB_PASSWORD in .env}
+    volumes:
+      - ./db:/migrations:ro
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/migrations/08_official_forms_and_reminders.sql", "-f", "/migrations/09_telegram.sql", "-f", "/migrations/10_bot_role.sql"]
+
+  bot:
+    build: ./bot
+    stop_grace_period: 20s
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-electronic_reception}
+      PGUSER: reception_telegram
+      PGPASSWORD: ${BOT_DB_PASSWORD:?Set BOT_DB_PASSWORD in .env}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+
+  mailpit:
+    image: axllent/mailpit:v1.26
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+    environment:
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-electronic_reception}
+      CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      FIRST_ADMIN_LOGIN: ${FIRST_ADMIN_LOGIN:-admin}
+      FIRST_ADMIN_PASSWORD: ${FIRST_ADMIN_PASSWORD:-}
+      FIRST_ADMIN_FULL_NAME: ${FIRST_ADMIN_FULL_NAME:-Администратор системы}
+      FIRST_EMPLOYEE_LOGIN: ${FIRST_EMPLOYEE_LOGIN:-employee1}
+      FIRST_EMPLOYEE_PASSWORD: ${FIRST_EMPLOYEE_PASSWORD:-}
+      FILE_STORAGE_DIR: /app/storage
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
+      MAX_API_URL: ${MAX_API_URL:-https://botapi.max.ru/messages}
+    volumes:
+      - app_storage:/app/storage
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: >
+      sh -c "python -m app.cli seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+    ports:
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  pgdata:
+  app_storage:
