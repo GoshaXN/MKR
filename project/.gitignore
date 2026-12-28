@@ -1,0 +1,28 @@
+# Локальная конфигурация
+.env
+.env.*
+!.env.example
+*.local
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.venv/
+venv/
+# Файлы пользователей и временные базы
+storage/
+*.sqlite*
+*.db
+# Интерфейс
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+# Редакторы
+.idea/
+.vscode/
+~$*
+*.log
+.DS_Store
+Thumbs.db

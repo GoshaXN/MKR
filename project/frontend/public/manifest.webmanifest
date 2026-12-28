@@ -1,0 +1,10 @@
+{
+  "name": "Электронная приёмная студентов",
+  "short_name": "Приёмная",
+  "description": "Веб-сервис подачи и рассмотрения студенческих заявлений и обращений",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#1E3A8A",
+  "lang": "ru"
+}
